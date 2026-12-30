@@ -1,0 +1,90 @@
+services:
+  mongodb:
+    image: mongo:7
+    container_name: weather-mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+  postgres:
+    image: postgres:16
+    container_name: subscription-pg
+    environment:
+      POSTGRES_DB: subscription_db
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: secret
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: weather-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: app
+      RABBITMQ_DEFAULT_PASS: secret
+
+  weather-service:
+    build: ./weather-service
+    container_name: weather-service
+    ports:
+      - "5001:5001"
+    environment:
+      MONGO_URI: mongodb://mongodb:27017/weather_db
+      RABBITMQ_URL: amqp://app:secret@rabbitmq:5672/
+      DEFAULT_LOCATION: Jakarta
+    depends_on:
+      - mongodb
+      - rabbitmq
+
+  subscription-service:
+    build: ./subscription-service
+    container_name: subscription-service
+    ports:
+      - "8000:8000"
+    environment:
+      APP_NAME: SubscriptionService
+      APP_ENV: local
+      APP_DEBUG: "true"
+      APP_KEY: base64:UQRI7fHBHCUxBvgJsEOyfl3FYpbVYwezm3u8ErI8B7Q=
+      APP_URL: http://localhost:8000
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: subscription_db
+      DB_USERNAME: app
+      DB_PASSWORD: secret
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: app
+      RABBITMQ_PASS: secret
+      SESSION_DRIVER: file
+      CACHE_STORE: file
+      QUEUE_CONNECTION: database
+    depends_on:
+      - postgres
+      - rabbitmq
+
+  gateway:
+    build: ./gateway
+    container_name: api-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      WEATHER_SERVICE_URL: http://weather-service:5001
+      SUBSCRIPTION_SERVICE_URL: http://subscription-service:8000
+      JWT_SECRET: change-this-in-production
+      DATABASE_URL: postgresql://app:secret@postgres:5432/subscription_db
+    depends_on:
+      - postgres
+      - weather-service
+      - subscription-service
+
+volumes:
+  mongo_data:
+  pg_data:
